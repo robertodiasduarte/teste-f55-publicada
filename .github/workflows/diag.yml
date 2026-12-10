@@ -1,0 +1,75 @@
+name: diag-windows
+on:
+  push:
+    branches: [diag-windows]
+permissions:
+  contents: read
+jobs:
+  diag:
+    runs-on: windows-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    steps:
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          path: diag
+      - uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
+        with:
+          repository: robertodiasduarte/sdd-open
+          ref: main
+          fetch-depth: 0
+          path: pacote
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.12'
+      - name: versão do pacote numa pasta com acento
+        run: |
+          set +e
+          b="$RUNNER_TEMP/diag"; mkdir -p "$b"; b="$(cygpath -u "$b")"
+          cat > "$b/d.sh" <<'FIM'
+          d="$(cd "$(dirname "$0")" && pwd -P)"
+          echo "LANG=$LANG LC_ALL=$LC_ALL"; printf 'd:   %s\n' "$d"; printf '%s' "$d" | od -c | tail -4
+          top="$(git -C "$d" rev-parse --show-toplevel)"; echo "git -C rc=$?"; printf 'top: %s\n' "$top"; printf '%s' "$top" | od -c | tail -4
+          [ "$top" -ef "$d" ]; echo "-ef rc=$?"
+          git -C "$d" describe --tags; echo "git -C describe rc=$?"
+          c="$(cd "$d" && git rev-parse --show-cdup)"; echo "cdup rc=$? [$c]"
+          (cd "$d" && git describe --tags); echo "cd+describe rc=$?"
+          FIM
+          cat > "$b/r.py" <<'FIM'
+          import os, subprocess, pathlib, sys
+          b = pathlib.Path(os.environ["RUNNER_TEMP"]) / "diag"
+          bash = sys.argv[1]
+          for nome in ("simples", "com espaco", "Sílva", "d'avila", "Ana Sílva d'Ávila"):
+              p = b / nome / "sdd-open"; p.mkdir(parents=True)
+              e = dict(os.environ, GIT_AUTHOR_NAME="t", GIT_AUTHOR_EMAIL="t@example.com", GIT_COMMITTER_NAME="t", GIT_COMMITTER_EMAIL="t@example.com")
+              (p / "d.sh").write_bytes((b / "d.sh").read_bytes())
+              for a in (["init", "-q"], ["add", "-A"], ["commit", "-q", "-m", "x"], ["tag", "v1.0.0"]):
+                  subprocess.run(["git", *a], cwd=p, env=e, check=True)
+              for lang in (None, "C.UTF-8"):
+                  e2 = dict(e); e2.pop("LANG", None); e2.pop("LC_ALL", None)
+                  if lang: e2["LANG"] = lang
+                  r = subprocess.run([bash, str(p / "d.sh")], cwd=b, env=e2, capture_output=True)
+                  print("=====", ascii(nome), lang, "rc", r.returncode); print(ascii((r.stdout + r.stderr).decode("utf-8", "replace")).replace("\\n", "\n"), flush=True)
+          FIM
+          python "$(cygpath -w "$b/r.py")" "$(cygpath -w "$(command -v bash)")"
+      - name: testes reais, antes e depois do conserto
+        env:
+          PYTHONUNBUFFERED: '1'
+          SDD_OPEN_CHECK_UPDATES: '0'
+        run: |
+          export SDD_TEST_BASH="$(cygpath -w "$(command -v bash)")" TMPDIR="$RUNNER_TEMP"
+          cd pacote
+          roda() {
+            python -B -m unittest discover -s tests -p test_f22_versao.py -k VersaoDoPacote; a=$?
+            python -B -m unittest discover -s tests -p test_f22_upgrade.py -k test_de_tag; b=$?
+            python -B -m unittest discover -s tests -p test_f55_assinatura_instalacao.py -k AT007; c=$?
+            echo "RESULTADO $1: versao=$a upgrade=$b at007=$c"
+          }
+          set +e
+          git apply ../diag/testes.patch || exit 9
+          roda antes
+          git apply ../diag/conserto.patch || exit 9
+          roda depois
+          [ "$a$b$c" = 000 ]

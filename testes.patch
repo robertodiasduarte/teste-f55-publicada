@@ -1,0 +1,58 @@
+diff --git a/tests/test_f22_upgrade.py b/tests/test_f22_upgrade.py
+index 7519237..c362d46 100644
+--- a/tests/test_f22_upgrade.py
++++ b/tests/test_f22_upgrade.py
+@@ -329,7 +329,7 @@ class SemRegistro(Base):
+ 
+     def test_de_tag_sem_manifest_e_64(self):
+         # revisão do código, rodada 5, R2: o pacote novo num clone com uma tag que não é de pacote
+-        clone = copia_pacote(self.tmp / "clone", "v9.8.7")
++        clone = copia_pacote(self.tmp / "Ana Sílva d'Ávila" / "clone", "v9.8.7")   # F55: com acento, no Windows
+         self.git(clone, "init", "-q")
+         self.commit(clone, "pacote")
+         self.git(clone, "rm", "-q", "MANIFEST.txt")
+diff --git a/tests/test_f22_versao.py b/tests/test_f22_versao.py
+index 99f0cc5..81da46a 100644
+--- a/tests/test_f22_versao.py
++++ b/tests/test_f22_versao.py
+@@ -103,10 +103,18 @@ class VersaoDoPacote(Sandbox):
+         dentro = r / "sdd-open-dentro"
+         dentro.mkdir()
+         self.assertEqual(self.fonte(dentro), "desconhecida desconhecida")
++        self.assertEqual(self.fonte(r / ".git"), "desconhecida desconhecida")
++
++    def test_describe_numa_pasta_com_espaco_acento_e_apostrofo(self):
++        # F55: no Git Bash, o clone em C:\Users\<nome com acento> saía "desconhecida", e o init não gravava o registro
++        r = self.repo("Ana Sílva d'Ávila")
++        self.commit(r, "x")
++        self.git(r, "tag", "v9.8.2")
++        self.assertEqual(self.fonte(r), "v9.8.2 describe")
+ 
+     @unittest.skipIf(*SEM_SYMLINK)
+     def test_describe_pelo_caminho_de_um_link(self):
+-        # revisão do DESIGN, rodada 2, R1: "é a raiz do clone" compara a pasta (-ef), não a grafia do caminho
++        # revisão do DESIGN, rodada 2, R1: "é a raiz do clone" é da pasta, não da grafia do caminho
+         r = self.repo("sdd-open")
+         self.commit(r, "x")
+         self.git(r, "tag", "v9.8.3")
+diff --git a/tests/test_f55_assinatura_instalacao.py b/tests/test_f55_assinatura_instalacao.py
+index f20b5f2..cc70f86 100644
+--- a/tests/test_f55_assinatura_instalacao.py
++++ b/tests/test_f55_assinatura_instalacao.py
+@@ -18,7 +18,7 @@ import threading
+ import unittest
+ from pathlib import Path
+ 
+-from apoio import BASH, RAIZ, SEM_CHMOD, SEM_NOME_ESPECIAL, SEM_SYMLINK, SOU_ROOT, Sandbox, apaga, caminho_bash
++from apoio import BASH, RAIZ, SEM_CHMOD, SEM_NOME_ESPECIAL, SEM_SYMLINK, SOU_ROOT, WINDOWS, Sandbox, apaga, caminho_bash
+ from test_f22_versao import copia_pacote
+ from test_f51_assinatura import GH_FALSO, WF_OPEN, _path_sem_gh, _Silencioso, job, passos, secao
+ 
+@@ -860,6 +860,7 @@ class AT010_TextoDosReadmes(unittest.TestCase):
+ 
+ 
+ class AT011_NaoRegressao(ComPacoteBaixado):
++    @unittest.skipIf(WINDOWS, "o passo só roda no job gate (Linux); aqui são 5 agentes num comando só, perto dos 120 s")
+     def test_smoke_do_publish_gate_repetido_depois_da_release(self):
+         """O job roda a suíte antes, no mesmo checkout, e ela deixa __pycache__: com a Release no ar, o init reprovaria."""
+         pkg = self.baixa(V1)

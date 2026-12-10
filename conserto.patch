@@ -1,5 +1,22 @@
+diff --git a/bin/lib/assinatura.sh b/bin/lib/assinatura.sh
+index 4fe9417..ef3ff68 100644
+--- a/bin/lib/assinatura.sh
++++ b/bin/lib/assinatura.sh
+@@ -24,8 +24,11 @@ ASSINATURA_SEGUE="o upgrade segue"
+ 
+ # para_colar CAMINHO → o caminho pronto para colar no terminal: entre aspas simples quando tem espaço, acento ou outro
+ # sinal (a pasta pessoal do Windows costuma ter). Não usa printf %q: no bash 3.2 ele troca o acento por \303\255.
++# No Git Bash, o caminho com apóstrofo sai como C:/…: ali o /c/… não é traduzido, e o git não acha a pasta.
+ para_colar() {
+-  local LC_ALL=C p="${1}" q="'\\''"
++  local p="${1}" q="'\\''"
++  case "${p}" in *\'*) if command -v cygpath >/dev/null 2>&1; then p="$(cygpath -m "${p}")"; fi ;; esac
++  local LC_ALL=C
+   case "${p}" in
+     *[!A-Za-z0-9_./~:+-]*) printf "'%s'" "${p//\'/${q}}" ;;
+     *) printf '%s' "${p}" ;;
 diff --git a/bin/lib/versao.sh b/bin/lib/versao.sh
-index 3206e0f..3e068e4 100644
+index 3206e0f..216c172 100644
 --- a/bin/lib/versao.sh
 +++ b/bin/lib/versao.sh
 @@ -16,20 +16,24 @@ _RE_VERSAO_EXATA='^v[0-9]+\.[0-9]+\.[0-9]+$'
@@ -7,8 +24,8 @@ index 3206e0f..3e068e4 100644
  versao_exata() { [[ "${1}" =~ ${_RE_VERSAO_EXATA} ]]; }     # só vX.Y.Z (nome de tag aceito)
  
 +# raiz_de_clone PASTA → 0 se PASTA é a raiz de um clone (não uma subpasta dele, nem o .git). Quem responde é o git, de
-+# dentro da pasta ("true" e o caminho até a raiz, vazio): comparar o caminho que o git escreve com o do bash falha no Git
-+# Bash quando a pasta tem acento.
++# dentro da pasta ("true" e o caminho até a raiz, vazio). Não usa git -C: o Git Bash não traduz /c/… para C:/… quando o
++# caminho tem apóstrofo (C:\Users\Ana d'Ávila), e o git, que é programa do Windows, não acha a pasta.
 +raiz_de_clone() { [ "$(cd "${1}" 2>/dev/null && git rev-parse --is-inside-work-tree --show-cdup 2>/dev/null)" = true ]; }
 +
  # versao_do_pacote PASTA → VERSAO_PKG (vX.Y.Z… ou "desconhecida") e VERSAO_FONTE (carimbo | describe | pasta |
@@ -32,18 +49,29 @@ index 3206e0f..3e068e4 100644
    fi
    base="${d##*/}"
 diff --git a/bin/sdd-open.sh b/bin/sdd-open.sh
-index fa846d2..084b994 100644
+index fa846d2..384d952 100644
 --- a/bin/sdd-open.sh
 +++ b/bin/sdd-open.sh
-@@ -1120,9 +1120,8 @@ upgrade() {
+@@ -1119,16 +1119,15 @@ upgrade() {
+   # 1. a instalação anterior: o pacote de --de (pasta, ou tag do clone), ou o registro
    if [ -n "${DE_ARG}" ]; then
      if versao_exata "${DE_ARG}"; then
-       # a forma tag só vale com o pacote na raiz de um clone: o git -C sobe de pasta, e um pacote extraído dentro de
+-      # a forma tag só vale com o pacote na raiz de um clone: o git -C sobe de pasta, e um pacote extraído dentro de
 -      # outro repositório acharia as tags dele (revisão do código, rodada 3, R1; o mesmo -ef da versao_do_pacote)
 -      local topo; topo="$(git -C "${PKG}" rev-parse --show-toplevel 2>/dev/null)" || topo=""
 -      { [ -n "${topo}" ] && [ "${topo}" -ef "${PKG}" ]; } \
++      # a forma tag só vale com o pacote na raiz de um clone: o git sobe de pasta, e um pacote extraído dentro de
 +      # outro repositório acharia as tags dele (revisão do código, rodada 3, R1)
 +      raiz_de_clone "${PKG}" \
          || die "--de ${DE_ARG}: a forma tag precisa do pacote num clone do sdd-open, e ${PKG} não é a raiz de um" \
                 "passe --de com a pasta do pacote antigo (sdd-open-vX.Y.Z), baixada da Release; nada foi escrito" 64
-       git -C "${PKG}" rev-parse -q --verify "refs/tags/${DE_ARG}" >/dev/null 2>&1 \
+-      git -C "${PKG}" rev-parse -q --verify "refs/tags/${DE_ARG}" >/dev/null 2>&1 \
++      (cd "${PKG}" && git rev-parse -q --verify "refs/tags/${DE_ARG}") >/dev/null 2>&1 \
+         || die "a tag ${DE_ARG} não existe no clone do pacote (${PKG})" \
+-               "rode git -C ${PKG} fetch --tags e tente de novo, ou passe --de com a pasta do pacote antigo; nada foi escrito" 64
+-      mkdir "${tmp}/de" && git -C "${PKG}" archive "${DE_ARG}" | tar -x -C "${tmp}/de" \
++               "rode git -C $(para_colar "${PKG}") fetch --tags e tente de novo, ou passe --de com a pasta do pacote antigo; nada foi escrito" 64
++      mkdir "${tmp}/de" && (cd "${PKG}" && git archive "${DE_ARG}") | tar -x -C "${tmp}/de" \
+         || die "não consegui montar o pacote ${DE_ARG} a partir do clone" "passe --de com a pasta do pacote antigo; nada foi escrito" 1
+       de_dir="${tmp}/de"; vp="${DE_ARG}"
+       [ -f "${de_dir}/MANIFEST.txt" ] || die "--de ${DE_ARG}: essa tag não tem o MANIFEST.txt de um pacote do sdd-open" \

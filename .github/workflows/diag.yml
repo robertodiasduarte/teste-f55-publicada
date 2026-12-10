@@ -7,7 +7,7 @@ permissions:
 jobs:
   diag:
     runs-on: windows-latest
-    timeout-minutes: 30
+    timeout-minutes: 60
     defaults:
       run:
         shell: bash
@@ -62,14 +62,13 @@ jobs:
           export SDD_TEST_BASH="$(cygpath -w "$(command -v bash)")" TMPDIR="$RUNNER_TEMP"
           cd pacote
           roda() {
-            python -B -m unittest discover -s tests -p test_f22_versao.py -k VersaoDoPacote; a=$?
-            python -B -m unittest discover -s tests -p test_f22_upgrade.py -k test_de_tag; b=$?
-            python -B -m unittest discover -s tests -p test_f55_assinatura_instalacao.py -k AT007; c=$?
+            python -B -m unittest discover -s tests -p test_f22_versao.py; a=$?
+            python -B -m unittest discover -s tests -p test_f22_upgrade.py; b=$?
+            python -B -m unittest discover -s tests -p test_f55_assinatura_instalacao.py; c=$?
             echo "RESULTADO $1: versao=$a upgrade=$b at007=$c"
           }
           set +e
           git apply ../diag/testes.patch || exit 9
-          roda antes
           git apply ../diag/conserto.patch || exit 9
           roda depois
           [ "$a$b$c" = 000 ]
